@@ -4,58 +4,85 @@
 
 ## 需求来源
 
-2026 年 12 月昇腾社区任务：在昇腾 NPU 上实现纯向量化融合算子
-`rbf_envelope()`，以 PyTorch 层的功能、精度、性能为验收基准。
-交付目标仓为 [cann/ops-gnn](https://gitcode.com/cann/ops-gnn)。
+- 任务名称/批次：12 月社区任务 - rbf_envelope 算子开发。
+- 合入目标仓：[ops-gnn](https://gitcode.com/cann/ops-gnn)，设计文档提交目录 `docs/experiment/design/rbf_envelope/`（需新建），代码合入目录 `csrc/npu/rbf_envelope/`、`python/ops_gnn/rbf_envelope.py`、`test/rbf_envelope/{arch22,arch35}/`（任务书「PR 申请合入」节）。
+- 验收流程：在 [cann-competitions 社区任务目录](https://gitcode.com/cann/cann-competitions/tree/master/04_tasks/01_community-task-2026/tasklist) 以 PR 形式提交设计文档，评审通过后合入；详细流程见 [README](https://gitcode.com/cann/cann-competitions/blob/master/04_tasks/01_community-task-2026/README.md)。
+- 验收口径：以 PyTorch 层 `rbf_envelope()` 的功能、精度、性能为唯一验收基准；aclnn 为可选（任务书「任务概述」节）。
 
 ## 背景介绍
 
-### 径向基展开与平滑截断包络
+### 算子功能定位
 
-AI4Science 分子动力学势能预测（SchNet、DimeNet/DimeNet++、PaiNN、MACE）
-中，原子对距离需要编码为边特征：SchNet 使用 Bessel 基展开
-（`freq_k = (k+1)·π/c`），DimeNet 使用 Gaussian 中心网格
-（`μ_k ∈ [0, c]`），二者均配套余弦平滑截断，使边特征在 `d → c` 处平滑
-衰减到 0、`d ≥ c` 处严格为 0。
+`rbf_envelope` 融合计算「径向基展开 + 平滑余弦截断包络」：对 1D 边距离张量 `dist`（E 个边），与 1D 基函数参数 `centers_or_freq`（K 个），输出 2D（E, K）径向基边特征，是单个"读 E 元素 → 广播 K 路超越函数 → 写 E×K 元素"的纯向量化融合算子。
 
-当前 PyG 中的实现为多个独立算子的组合（广播乘、`sin`/`exp`、除法、
-`clamp`、掩码乘），共 5~7 次 kernel 启动与多份 `E×K` 中间张量；本任务
-将其融合为单个 Ascend C 向量化算子，一次读写完成全部计算。
+### 业界对标
 
-### 接口定义
+- 对标实现：[PyG SchNet](https://pytorch-geometric.readthedocs.io/en/2.5.3/_modules/torch_geometric/nn/models/schnet.html) 与 [PyG DimeNet](https://pytorch-geometric.readthedocs.io/en/2.7.0/_modules/torch_geometric/nn/models/dimenet.html) 中的径向基展开模块（任务书「任务概述」节指定）。
+- 语义差异点：PyG 中 Bessel 展开与截断包络是两个独立模块；本算子按任务书 §功能定义 融合为一次算子调用，包络 $u(x)=\frac{1}{2}(\cos(\pi x)+1)\cdot\mathbb{I}(x<1)$ 直接作用在输出上，`d ≥ cutoff` 的分量严格为 0（任务书 §2 表、§4 条 6、§7 精度表「截断边界」行）。
+
+### 工程形态
+
+- 工程模式：Host C API（pybind 直调）+ Ascend C Kernel 直调，与仓内已有算子一致——不走 aclnn 两段式（任务书：aclnn 为可选）。
+- 代码落位：`csrc/npu/rbf_envelope/op_host/`（参数校验、tiling、下发）、`csrc/npu/rbf_envelope/op_kernel/{arch22,arch35,common}/`、`python/ops_gnn/rbf_envelope.py`、`csrc/pybind.cpp` 新增 `m.def("rbf_envelope", ...)`。
+- 仓内近亲（已合入，浅克隆仓按接口符号确认存在）：
+  - `csrc/npu/binary_elewise/op_host/binary_elewise.cpp`：host 侧「校验 → contiguous → empty_like → ChooseBlocks 满核均分 → 流上下发」的完整骨架，本算子 host 代码直接仿写；其 `kElementsPerBlock = 8192` 的每核元素数与 `ChooseBlocks()`（`PlatformAscendCManager::GetCoreNumAiv()` 取核数、向上取整后与核数取小）的满核策略可直接复用。
+  - `csrc/npu/binary_elewise/op_kernel/arch22/binary_elewise.cpp` 与 `arch22/binary_elewise_tiling.h`：单输入逐元素 kernel 的 CopyIn/Compute/CopyOut 三段流水与 tiling 结构体定义。
+  - `csrc/npu/index_select/`：按索引从大表取行的 GM 访问模式（本算子 Bessel/Gaussian 均为纯计算、无第二张量索引，仅在组织方式上参考）。
+  - `csrc/npu/knn/`：任务书交付件节点名的参考算子（API 文档登记方式的示例）。
+
+### 接口规格
+
+Python 层签名（与任务书 §1 逐字一致）：
 
 ```python
 def rbf_envelope(
-    dist: Tensor,             # (E,) 边欧氏距离，非负
-    centers_or_freq: Tensor,  # (K,) Bessel 频率或 Gaussian 中心
-    cutoff: float,            # 截断半径 c > 0
-    mode: str = "bessel",     # 'bessel' | 'gaussian'
-    gamma: float = 1.0,       # Gaussian 宽度系数
-) -> Tensor:                  # (E, K)，dtype/device 与 dist 一致
+    dist: torch.Tensor,
+    centers_or_freq: torch.Tensor,
+    cutoff: float,
+    mode: str = "bessel",
+    gamma: float = 1.0,
+) -> torch.Tensor: ...
 ```
+
+参数规格固定表（官方栏目；约束来源任务书 §2、§4）：
+
+| 参数 | 参数含义 | 数据类型 | 支持数据类型 | 约束 | 形状 |
+|------|----------|----------|--------------|------|------|
+| `dist` | 原子对/边欧氏距离 | Tensor | float32 / float16 / bfloat16 | 非负；`cutoff > 0`；位于 NPU；非连续时 host 自动 `.contiguous()`；空张量合法 | (E,) |
+| `centers_or_freq` | Gaussian 中心 μ_k 或 Bessel 频率 (k+1)π/c | Tensor | 与 `dist` 一致 | 长度必须等于 K；与 `dist` 同设备 | (K,) |
+| `cutoff` | 截断半径 c | Python float | — | `c > 0`，否则抛异常；`x = d/c ≥ 1` 处输出严格为 0 | 标量 |
+| `mode` | 基函数类型 | Python str | — | 仅 `'bessel'` / `'gaussian'`，其他值抛异常 | 标量 |
+| `gamma` | Gaussian 宽度系数 | Python float | — | 默认 1.0；仅 gaussian 模式生效 | 标量 |
+| `out`（返回值） | 径向基边特征 | Tensor | dtype/device 与 `dist` 一致 | 形状 (E, K)；E=0 或 K=0 时返回对应形状空张量 | (E, K) |
+
+非法值行为汇总：设备不一致 → `RuntimeError`；dtype 不满足 → `ValueError`；`cutoff ≤ 0` / `mode` 非法 / `centers_or_freq` 长度 ≠ K → `RuntimeError` 或 `ValueError`（任务书 §1 表、§5 TC-10）。
+
+### 数学公式
+
+- Bessel 模式：$\text{out}[e,k] = \sqrt{2/c}\,\sin(\text{freq}_k \cdot d_e)/(d_e+\epsilon)\cdot u(d_e/c)$
+- Gaussian 模式：$\text{out}[e,k] = \exp(-\gamma\,(d_e-\mu_k)^2)\cdot u(d_e/c)$
+- 包络：$u(x) = \frac{1}{2}(\cos(\pi x)+1)\cdot\mathbb{I}(x<1)$，$x = d_e/c$
+- 与精度判定同一形态：golden 按 CPU 参考实现逐元素计算（任务书 §7「真值生成方式」），kernel 内三角函数/指数一律在 fp32 中计算、末端单次舍入（任务书 §4 条 7）。
 
 # 需求分析（required）
 
 ## 需求描述
 
-以 CPU 参考实现为真值，在 NPU 上实现带平滑余弦截断包络的径向基特征：
-
-- **bessel**：`out[e,k] = sqrt(2/c) · sin(freq_k·d_e) / (d_e + 1e-8) · u(d_e/c)`
-- **gaussian**：`out[e,k] = exp(-gamma·(d_e - μ_k)²) · u(d_e/c)`
-- 包络：`u(x) = 0.5·(cos(πx)+1)·1[x < 1]`，`x = d_e/c`；`d ≥ c` 的分量
-  逐位严格为 0（不得为 eps 级小数）。
+采用 Ascend C 向量化 Kernel（fp32 内部计算、末端单次舍入）同时适配 Atlas A2/A3（arch22）与 Ascend 950（arch35），支持 float32/float16/bfloat16 三种 dtype 与 (E, K) 任意规模（含 E=0、K=0、E=1、K=1 及非 32B 对齐尾块），精度达到任务书 §7 三档容差，性能达到 A2/A3 ≥ 0.15 倍标杆、A5 ≥ 0.35 倍标杆（任务书 §6）。
 
 ## 需求拆解
 
-1. 支持 `float32` / `float16` / `bfloat16` 三种输入 dtype，三角函数与
-   指数在 fp32 中计算、末端单次舍入；
-2. 同时适配 Atlas A2/A3（arch22，dav-2201）与 Ascend 950（arch35，
-   dav-3510），CANN 9.1.0+；
-3. 支持空输入（`E=0` / `K=0`）、非 32B 对齐尾块、非连续张量与
-   dist/centers 混合 dtype；
-4. 精度：fp32 rtol 1e-4 / atol 1e-5，fp16 1e-3 / 1e-3，bf16 5e-3 / 5e-3；
-5. 性能：A2/A3 上全部 8 个测试点 × 3 dtype ≥ 0.15 倍 RTX 5880 Ada 标杆
-   （950 上 ≥ 0.35 倍）。
+| # | 必须回答 | 本算子结论 |
+|---|----------|------------|
+| 1 | 数学定义与可白嫖的代数量 | §功能定义 两式 + 包络 u(x)。可白嫖的代数量：包络因子 $u(d_e/c)$ 与 $\sqrt{2/c}$ 仅依赖 e 不依赖 k，每边算一次后按 k 广播；Gaussian 的 $(d_e-\mu_k)^2$ 逐元素一次乘法，无可约简的累加 |
+| 2 | 接口原型 | 任务书 §1 五参签名（`dist, centers_or_freq, cutoff, mode, gamma`），Python/Host 层逻辑表（空输入、contiguous、设备与类型检查）逐条落实 |
+| 3 | 参数规格 | 见「接口规格」参数规格固定表：dist(E,) 非负、centers_or_freq(K,)、cutoff>0、mode∈{bessel,gaussian}、gamma 默认 1.0、out(E,K) |
+| 4 | 支持数据类型 | 主力 dtype：float32 / float16 / bfloat16（任务书 §3），无索引输入；内部一律升 fp32 计算、输出前单次舍入回目标 dtype |
+| 5 | 目标芯片与 arch 映射 | Atlas A2/A3 → `op_kernel/arch22/`；Ascend 950 → `op_kernel/arch35/`；共享 tiling 结构放 `op_kernel/common/`（任务书 §4 条 4、合入目录结构） |
+| 6 | 精度要求 | fp32：rel ≤ 1e-4、abs ≤ 1e-5；fp16：rel/abs ≤ 1e-3；bf16：rel/abs ≤ 5e-3；`d ≥ cutoff` 分量严格为 0（任务书 §7 表） |
+| 7 | 性能预期 | A2/A3 ≥ 0.15×标杆、A5 ≥ 0.35×标杆；标杆为 NVIDIA RTX 5880 Ada 48GB 实测（任务书 §6 表，如 500,000×64 gaussian fp32 = 1.682ms）；按 dtype 逐列比对 |
+| 8 | 代码架构选型 + 可行性（含死路） | 选型：仿 `binary_elewise` 的「host 满核均分 + 单 kernel 逐元素流水」+ 每核内按边循环、K 路广播。死路已排除：(a) 把 (E,K) 拉平成 N=E·K 后用 n/K 取边号——每元素一次整数除法/取模，在 1e6×64 规模下纯浪费，放弃；(b) 把 centers_or_freq 在 host 预广播成 (E,K)——内存放大 K 倍，放弃；(c) 用标量算三角函数——逐元素吞吐不足，全部走向量 Exp/Sin/Cos 指令 |
+| 9 | 评测来源 | 功能/精度：`test/rbf_envelope/{arch22,arch35}/test_rbf_envelope.py` + `golden.py`；性能：`benchmark_rbf_envelope.py`，SHAPES 与任务书 §6 表逐行一致 |
 
 # 详细设计（required）
 
@@ -63,138 +90,152 @@ def rbf_envelope(
 
 ### 数学公式
 
-见「需求描述」；补充边界语义：
+见「需求背景-数学公式」。实现要点：包络 $u(x)$ 的指示函数 $\mathbb{I}(x<1)$ 用比较 + Select 实现，保证 `d ≥ cutoff` 处输出精确 0.0（而非 exp/cos 的 eps 级残差），对齐任务书 §7「截断边界」行。
 
-- `d = 0`：bessel 分母 `d + 1e-8` 保证输出有限（`sin(0)/1e-8 = 0`）；
-- `d = c`：包络为 0（左极限），输出为 0；
-- `d > c`：输出逐位为 0。
+### 支持数据类型
 
-计算量：每元素一次三角/指数 + 数次乘加，无归约；访存量读
-`E·D + K·4`、写 `E·K·D`，`K ≥ 16` 时输出带宽主导，属典型
-elementwise-外积型算子。
+| 级别 | 数据 dtype | 索引 dtype | 路径 | 性能考核 |
+|------|-----------|------------|------|----------|
+| 主力 | float32 / float16 / bfloat16 | —（无索引输入） | Ascend C Kernel（fp32 内部计算） | 是（任务书 §3） |
 
-### 逐位对齐要点
+### 支持形状
 
-CPU 参考的每一步在设备上有对应的同舍入操作：`x = d/c` 用向量 `Div`
-（IEEE 除法，`c/c` 精确为 1）；`cos(πx)` 与参考的 `math.pi * x` 同为
-fp32 乘法；gaussian 差值方向 `μ + (-d)` 与参考的 `d - μ` 按 IEEE 互为
-精确相反数，平方后逐位一致。
+| 输入 | 形状约束 | 退化行为 |
+|------|----------|----------|
+| dist | (E,)，E ≥ 0 | E=0：返回 (0, K) 空张量，host 直接 return，不启动 kernel（对齐 binary_elewise 的 numel==0 早退） |
+| centers_or_freq | (K,)，K ≥ 0 | K=0：返回 (E, 0) 空张量，同样早退 |
+| 退化规模 | E=1 或 K=1 | 正常走 kernel，单核单块覆盖，无特殊分支 |
+| 尾块 | E·K 非 32B 对齐 | 尾块用逐元素搬运补齐（见 kernel 侧设计） |
 
 ## 算子实现
 
-### 总体结构
+### 实现方案
 
-`csrc/npu/rbf_envelope/`：`op_host/`（校验、tiling、下发）+
-`op_kernel/{arch22,arch35,common}`。**两架构共享一套设备内核**
-（`common/rbf_envelope_kernel.h`，参照 ops-gnn `scatter_softmax` 家族
-模式）：内核只使用 `DataCopyPad`、基础向量算术（`Div/Min/Mul/Muls/
-Adds/Cast`）、`adv_api` 的 `Sin`/`Cos` 与基础 `Exp`，这些原语在
-dav-2201 与 dav-3510 上语义一致；两个架构编译单元仅包含该头并各自加
-架构守卫。
+#### 总体架构与数据流
 
-### 设备侧流水（每个 AIV block 独占一段连续行区间）
+kernel 变体划分表：
 
+| 变体 | 触发条件 | 职责 |
+|------|----------|------|
+| fp32 × bessel | tiling key 组合 | fp32 载入，Sin/Cos 向量指令，直接写 fp32 |
+| fp32 × gaussian | 同上 | fp32 载入，Exp 向量指令 |
+| fp16 × {bessel,gaussian} | 同上 | CopyIn 升 fp32，Compute 全 fp32，CopyOut 前一次 Cast 回 fp16 |
+| bf16 × {bessel,gaussian} | 同上 | 同 fp16 路径，Cast 到 bf16 |
+
+数据流（每核、每边内层循环）：GM(dist 分块) → GM(centers 全量，K≤64 很小，进 UB 常驻) → UB → Cast(fp32) → Compute（Sin|Exp、Cos 包络、乘法融合）→ Cast(目标 dtype) → GM(out 分块)。
+
+- dist 流：每核分到连续一段边 [e0, e1)，按 TILE_LEN（如 1024）分块 CopyIn 到 UB，double buffer。
+- centers 流：K ≤ 64（任务书 §6 标杆最大 K=64），一次 CopyIn 进 UB 常驻，不参与分块。
+- out 流：计算结果按 (e, k) 行主序直接写 GM，地址 = out + (e·K + k)·dtypeSize，天然行主序、无需转置缓冲。
+
+#### host 侧设计
+
+**分核策略**：仿 `binary_elewise.cpp` 的 `ChooseBlocks()`——每核处理 `kElementsPerBlock = 8192` 个输出元素对应的边数（即 `ceil(8192/K)` 条边），`blockNum = min(ceil(E/edgesPerCore), GetCoreNumAiv())`，不满核时按实际块数下发，余块归最后一个核。E 很小（如 E=1）时单核覆盖。
+
+**数据分块和内存优化策略**：
+
+- UB 预算（arch22 每核约 256KB）：dist 块 fp32 占 4·TILE_LEN，centers 常驻占 4·K（≤256B），out 块目标 dtype 占 2~4·TILE_LEN，包络中间量复用同一 UB buffer；double buffer 覆盖 CopyIn/CopyOut 两端。
+- TILE_LEN 取 1024：K≤64 时一次内层循环产生 ≤ 64KB fp32 中间量，无需二次分块。
+- 每边只算一次的量（$\sqrt{2/c}$、$u(d_e/c)$）在行循环中标量复用，避免 K 次重复 Cos。
+
+**tilingkey 规划策略**：
+
+| 分支 | key 取值 | 说明 |
+|------|----------|------|
+| dtype | bit[2:0]：0=fp32, 1=fp16, 2=bf16 | 决定 CopyIn/CopyOut 的 Cast 路径 |
+| mode | bit[3]：0=bessel, 1=gaussian | 决定 Compute 主体（Sin+Cos 包络 vs Exp） |
+
+共 6 个组合，kernel 入口按 `TILING_KEY_IS` 分发并实例化模板，与近亲逐元素 kernel 的分发写法一致。
+
+**数据检测**（host 校验顺序，对齐任务书 §4 条 1~5）：
+
+1. `dist`、`centers_or_freq` 均 defined 且为 NPU tensor（`RuntimeError`）；
+2. 两者同设备（`RuntimeError`，§4 条 1）；
+3. dtype ∈ {fp32, fp16, bf16}（`ValueError`）；
+4. `dist.dim()==1`、`centers_or_freq.dim()==1`（`ValueError`）；
+5. `cutoff > 0`（`RuntimeError`，§4 条 5）；
+6. `mode ∈ {'bessel','gaussian'}`（`RuntimeError`，§5 TC-10）；
+7. 非连续输入自动 `.contiguous()`（任务书 §1 表）；
+8. `numel()==0` 早退（§4 条 3）。
+
+索引值域校验：本算子无索引输入，§4 条 2 不适用；`dist` 非负性不做 host 侧同步回读校验（1e6 规模逐元素回读代价过高），由精度用例 TC-05 覆盖 d=0 有限性。
+
+#### kernel 侧设计
+
+Init 阶段：解析 tiling（eBegin/eEnd、K、cutoff、gamma、mode 已由 key 分发），CopyIn centers 全量 + 第一块 dist。
+
+Process 流水（每核）：
+
+```text
+for tile in [eBegin, eEnd) step TILE_LEN:        ← CopyIn (double buffer)
+    GM dist tile → UB
+for each edge e in tile:                          ← Compute
+    d  = dist_ub[e - tile_start]
+    x  = d * rcpCutoff
+    uenv = (x < 1) ? 0.5f*(cos(pi*x)+1) : 0.0f    ← Select + Cos
+    if mode == bessel:
+        for k in [0, K):  out_tmp[k] = sqrt(2/c) * sin(freq[k]*d) / (d + eps) * uenv
+    else:
+        for k in [0, K):  out_tmp[k] = exp(-gamma*(d - mu[k])^2) * uenv
+    Cast 回目标 dtype → GM out + (e*K)*dtypeSize  ← CopyOut
 ```
-for 行块 r0（步长 T）:
-    载入 dist[r0:r0+T) → 加宽 fp32 (d)
-    d2 = Min(d, c)                      # 参数域截断，见下
-    env = 0.5·(cos(π·(d2/c)) + 1)       # T 元素，Cos 用 sharedTmpBuffer
-    scale = env·sqrt(2/c)/(d2+eps)      # bessel；gaussian 为 env
-    V→S 同步（行标量可读）
-    for 列块 k0（步长 Kc）:
-        载入 cf[k0:k0+Kc) → fp32
-        arg[i,:] = Muls(cf, d2_i) / Adds(cf, -d2_i)   # 逐行建参
-        base = Sin(arg) / Exp(Mul(arg,arg)·(-γ))      # 整瓦片
-        outF[i,:] = Muls(base[i,:], scale_i)          # 逐行施加尺度
-        Cast(D, RINT) → 存储
-```
 
-### 关键设计决策
+- Bessel 的 $\sin(\text{freq}_k\cdot d)$：K 条边共享 d，等价于对 freq 向量做 `MulScalar + Sin`，K≤64 一次向量指令完成；`1/(d+eps)` 用 Div 或 Rcp+Mul。
+- Gaussian 的 $\exp(-\gamma(d-\mu_k)^2)$：先 `Sub(mu_vec, d)` → `Mul` → `MulScalar(-gamma)` → `Exp`，全部向量指令。
+- 尾块：最后一块不足对齐宽度时用逐元素搬运通路补齐，与近亲 arch22 逐元素 kernel 尾块处理一致。
+- workspace 布局：本算子为纯逐元素融合、无跨核归约，workspace 大小为 0；tiling struct 经 `GET_TILING_DATA` 从 global 传入（近亲同款）。
 
-1. **恒等 Cast 是无效操作**：`Cast<float, float>` 不搬数据，fp32 输入
-   的加宽必须用真实向量拷贝（`Adds(0.0f)`）；centers 在 Host 统一为
-   fp32 下发（同 dtype 的 fp16/bf16 原生下发、内核内 Cast，省去每次
-   调用的 host 转换）；
-2. **32B 行跨度补齐**：向量指令要求 32B 对齐基址，行跨度补齐到
-   8/16 元素倍数，补齐 lane 置零计算、存储时丢弃；
-3. **截断零的精确实现**：`d2 = min(d, c)` 使 `x ≤ 1` 且在 `d ≥ c` 处
-   恒为 1；分级 π 归约下 `cos(π) = -1` 逐位精确，env（及行尺度）在
-   截断处坍缩为精确 0。Bessel 基函数是 `sin`，恒有限，`0 × 有限值`
-   即逐位 0，保持无分支乘法；Gaussian 的 `gamma` 只要求有限，负 gamma
-   下截断行基函数 `exp` 会上溢为 `+Inf`，`Inf × 0 = NaN`，故该分支按
-   `scale == 0` 逐行改为显式 `Duplicate(0)` 置零，保证 `d ≥ c` 严格
-   为零；截断同时保证 `sin`/`exp` 参数始终在 API 值域内；
-4. **双路存储**：瓦片无填充且覆盖整行（`K` 为 8 的倍数）时单次连续
-   DMA；否则逐行字节精确搬运（UB→GM 跨步单位是 32B 块且非对齐
-   blockLen 触发 device error，无法表达任意 K 的行距）；
-5. **逐行标量载体**：外积结构由每行 2 次标量读 + 2 条向量指令承载，
-   比 d 广播成 `T×K` 再整块相乘少一半流量；行向量（env/scale）为
-   瓦片级计算，摊销后逐行开销仅 ~2 条指令；
-6. **Sin/Cos tmp 缓冲 48 KB**：实现内部按 `stackSize`（fp32 下
-   `tmpFloats/3`）分轮、每轮一次向量管线排空，过小缓冲会把排空次数
-   放大一个数量级（8 KB 时 8192 元素瓦片需 13 轮，48 KB 需 2 轮）；
-7. **Tiling**：`tileElems = (ubAvail - tmp - 行预留) / (12 + 2·D)`
-   （arg/base/outF 三块 fp32 + 双缓冲输出队列），列方向另计
-   `12 + 2·D` 字节/列（fp32 cf 块 + fp32 cf 队列 + 源 dtype cf 队列，
-   两条 cf 队列在 Init 中无条件分配，预算须覆盖全部列缓冲），行方向
-   另计 `28 + 2·D` 字节/行；`K ≤ tileElems` 时单列块、`T = 预算/K`
-   （上限 512）；`K` 超预算时列分块、`T = 1`，任意 `(E, K)` 适配单核 UB；
-8. **平台查询静态缓存**：AIV 核数与 UB 容量进程级缓存，避免小形状
-   上每次调用的可测 host 开销。
+#### 性能优化要点（终态）
 
-### Host 流程
+以下为设计期优化项与预期机理（**均为读码推导，无上板实测数据**）：
 
-Python 层（签名与任务书逐字一致）+ C++ 层双重校验（1-D、三种浮点、
-同 NPU 设备、`cutoff > 0`、mode/gamma 合法）→ 空输入短路返回
-`(E, K)` 空张量 → 非连续输入 `.contiguous()` → centers 归一为 fp32 →
-行均分到 `min(E, AIV 核数)` 个 block → 当前 stream 异步下发。
+| 优化项 | 预期效果 |
+|--------|----------|
+| centers 常驻 UB，避免每边重复搬运 | K 路参数搬运量从 O(E·K) 降到 O(K) |
+| 每边一次 Cos 包络、按 k 广播 | 包络计算量降 K 倍 |
+| fp32 中间计算 + 单次末端舍入 | 同时满足三档 dtype 精度，避免 fp16 累计误差 |
+| double buffer（CopyIn/Compute/CopyOut 重叠） | 逐元素算子标准收益，近亲同款 |
+| 大规模标杆点（1e6×64 gaussian，fp32 标杆 3.399ms）访存量约 E·K·4B×2 ≈ 512MB | 带宽型负载，需冷读口径（任务书 §6.1）实测后回填 |
+
+未采用路线：拉平 (E,K) 向量化（整数除法开销，见需求拆解 #8）、host 预广播 centers（内存放大 K 倍）。
 
 ## 支持硬件
 
-| 硬件 | 架构 | 状态 |
-|------|------|------|
-| Atlas A2 / A3（910B 系列） | arch22（dav-2201） | 实测通过（Atlas A2, CANN 9.2.2） |
-| Ascend 950PR / 950DT | arch35（dav-3510） | 编译通过（共享内核）；运行期可用 CANN 模拟器执行 arch35 用例 |
+| 支持的芯片版本 | 涉及 |
+|----------------|------|
+| Atlas A2/A3 系列（arch22） | ✅（本任务目标，任务书 §4 条 4） |
+| Ascend 950 系列（arch35） | ✅（本任务目标，950 用模拟器验证，任务书「特别注意事项」1） |
+| 其他芯片版本 | ❌ |
 
 ## 算子约束限制
 
-1. 所有输入张量须在同一 NPU 设备；
-2. `dist` 非负、`cutoff > 0`、`mode ∈ {bessel, gaussian}`、`gamma` 有限，
-   违反时抛 `ValueError`/`TypeError`/`RuntimeError`；
-3. `dist`/`centers` dtype 须为三种浮点之一（可互不相同，输出随 `dist`）；
-4. bessel 模式下 `freq_k·d` 建议在 `[-65504, 65504]`（`Sin` API 值域）；
-   合法输入域（`d ∈ [0, 1.1c]`、`freq ≤ Kπ/c`）天然满足；
-5. 不支持 autograd。
+- 仅支持 1D `dist` / 1D `centers_or_freq`，不支持 ND 广播（任务书 §2）。
+- 不支持 CPU 输入或多设备混布输入（§4 条 1）。
+- `cutoff ≤ 0`、`mode` 非法、`centers_or_freq` 长度与 K 不符直接抛异常，不做静默修正（§5 TC-10）。
+- 不支持 int 类 dtype（§3 主力级之外无要求）。
+- 无 aclnn 两段式接口（可选交付，本任务不实现）。
 
-# 可维可测分析
+# 可维可测分析（required）
 
 ## 精度标准/性能标准
 
-精度（对 CPU 参考，混合容差）：
+| 验收标准 | 描述 | 标准来源 |
+|----------|------|----------|
+| 精度-功能 | 三组 TEST_SHAPES × mode × dtype 功能比对通过 | 任务书 §5 TC-01/TC-02 |
+| 精度-容差 | fp32 rel≤1e-4/abs≤1e-5；fp16 1e-3；bf16 5e-3；截断边界严格 0；d=0 Bessel 输出有限 | 任务书 §7 表、§5 TC-04/TC-05 |
+| 精度-容差标准名 | 《生态算子开源精度标准》单标杆精度 | [mixed_tolerance_standard](https://gitcode.com/cann/opbase/blob/master/docs/zh/ops_precision_standard/mixed_tolerance_standard.md) |
+| 性能 | A2/A3 全用例 ≥ 0.15×标杆；A5 ≥ 0.35×标杆；按 dtype 逐列比对 | 任务书 §6（标杆：NVIDIA RTX 5880 Ada 实测，如 200,000×64 gaussian fp32 = 0.2490ms） |
+| 精度基准 | 真值 = CPU 参考实现；NPU 结果经 PyTorch 层 `rbf_envelope()` 获取 | 任务书 §7「真值生成方式」 |
 
-| dtype | rtol | atol |
-|-------|------|------|
-| float32 | 1e-4 | 1e-5 |
-| float16 | 1e-3 | 1e-3 |
-| bfloat16 | 5e-3 | 5e-3 |
+## 测试概览
 
-截断分量（`d ≥ cutoff`）逐位为零，单独断言。
-
-实测（Atlas A2, CANN 9.2.2, PyTorch 2.7.1 + torch_npu 2.7.1.post11）：
-`test/rbf_envelope` 64/64 通过；fp16/bf16 逐位一致，fp32 最大偏差
-2.4e-7（≈2 ulp）。
-
-性能（任务书 8 测试点 × 3 dtype，对 RTX 5880 Ada 标杆逐 dtype 比对，
-A2/A3 阈值 0.15×）：**24/24 达标**，最低比值 0.17（200K×16 bessel
-bf16），最高 2.71（1M×64 gaussian fp32）；大规模点普遍达到或超过标杆
-量级（如 1M×64 gaussian fp16 为标杆 1.44 倍）。
+- 用例分类：功能/精度（TC-01~03，需补项：bf16、gamma、空输入、退化规模）、边界（TC-04 截断、TC-05 零点）、压力（TC-09：E=1e6、K=64）、非法参数（TC-10，pytest.raises）。
+- 性能口径：与 `benchmark_rbf_envelope.py` SHAPES 逐行一致，冷读（数据被挤出 L2）口径，按 dtype 分别对比标杆列（任务书 §6.1）。
+- 复现入口：`test/rbf_envelope/{arch22,arch35}/` 下 golden.py / test_rbf_envelope.py / benchmark_rbf_envelope.py，conftest.py 按芯片型号分派架构目录（任务书「PR 申请合入」节）。
 
 ## 兼容性分析
 
-- 算子落在 ops-gnn 统一构建体系内（CMake GLOB 自动纳入，双架构
-  kernel .so + `_pybind` 注册），不引入新依赖；
-- 接口遵循任务书逐字签名；空输入/非连续/混合 dtype 行为与 CPU 参考
-  一致；`E=0`/`K=0` 不下发内核；
-- 测试按 `test/<op>/<arch>` 组织，`conftest.py` 按芯片型号自动分派，
-  arch35 复用 arch22 用例（算子契约与架构无关）；
-- 后续若 `Sin`/`Cos` adv_api 语义演进，共享内核单点维护。
+- 新算子为独立新增目录 `csrc/npu/rbf_envelope/`，不修改任何已有算子头文件与公共头，无兼容性波及。
+- `csrc/pybind.cpp` 新增一条 `m.def("rbf_envelope", ...)` 绑定、`python/ops_gnn/__init__.py` 新增导出，均为追加式改动。
+- `docs/zh/api_reference.md`、`docs/en/api_reference.md` 与 `README.md` 算子表各新增一行（任务书交付件 4）。
+- arch22 与 arch35 双套 kernel 均须通过编译与模拟器/上板测试；950 侧用模拟器验证（任务书「特别注意事项」1）。
