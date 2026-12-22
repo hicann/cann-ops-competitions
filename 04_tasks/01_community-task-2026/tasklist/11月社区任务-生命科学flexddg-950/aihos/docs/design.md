@@ -2,14 +2,15 @@
 
 ## 需求来源
 
-本需求来源于昇腾 2026 年 11 月社区任务[11月社区任务-生命科学flexddg-950](https://www.hiascend.com/activities/task-center/details/4373d1139dfe4ba7b448a8ef5cc3596b)。目标是在 **24 核 CPU + 单卡昇腾 Ascend 950PR（`NpuArch::DAV_3510`）** 与 CANN 9.0.0+ 软件栈环境下，面向生命科学蛋白质-蛋白质结合界面突变自由能变化（$\Delta\Delta G$）预测场景，基于开源 Rosetta 与 Kortemme 实验室官方协议 `flex_ddG_tutorial`（`ddG-backrub.xml`），开发 Rosetta Flex ddG 整模块端到端异构加速方案，完成算法设计、系统实现与全量自验，验收通过后正式合入开源仓。
+本需求来源于昇腾 2026 年 11 月社区任务[11月社区任务-生命科学flexddg-950](https://www.hiascend.com/activities/task-center/details/4373d1139dfe4ba7b448a8ef5cc3596b)。目标是在 **24 核 CPU + 单卡 Ascend 950PR**（基准集）与 **48 核 CPU + 双卡 Ascend 950PR**（泛化集，`NpuArch::DAV_3510`）及 CANN 9.0.0+ 软件栈环境下，面向生命科学蛋白质-蛋白质结合界面突变自由能变化（$\Delta\Delta G$）预测场景，基于开源 Rosetta 与 Kortemme 实验室官方协议 `flex_ddG_tutorial`（`ddG-backrub.xml`），开发 Rosetta Flex ddG 整模块端到端异构加速方案，完成算法设计、系统实现与全量自验，验收通过后正式合入开源仓。
 
 - **对标开源基线**：
   - Rosetta 主体：GitHub 开源仓 `RosettaCommons/rosetta`（参考基线版本 `2026.29` / commit `80a0635615`）；
   - Flex ddG 官方协议：GitHub 开源仓 `Kortemme-Lab/flex_ddG_tutorial`（官方协议原件 `test_cases/ddG-backrub.xml` 与基线评测脚本 `test_cases/baseline/`）；
-- **评测复合物与基准数据集**：新冠抗体-抗原复合物 `BD-623`（PDB `7E7Y`，共 420 残基，无 `HETATM`，链 `A`=抗原、链 `H`/`L`=抗体）的全部 50 个抗原侧单点突变（每突变 35 条独立轨迹 × 35,000 步 Backrub 采样，全量累计 1,750 条轨迹、61,250,000 步蒙特卡洛采样）；
-- **48 核 CPU 开源基线**：在 2×Xeon Platinum 8360Y（48 核满载，开源 Rosetta `2026.29`，`talaris2014`）上，50 个突变累计消耗 **742.05 CPU·h（2,671,363.3 秒）**，整批 48 进程满载端到端墙钟耗时为 **15.46 小时（55,653.4 秒 / 927.6 分钟）**；
-- **核心开发与验收目标**：在严守 `talaris2014` 力场与官方采样预算红线的前提下，基于 24 核 CPU（`taskset -c 0-23`）+ 单卡 Ascend 950PR，实现端到端总墙钟耗时达到 48 核 CPU 基线的 **1/10 及以内（`wall_time_s <= 5,565.3 s` / ≤ 92.8 分钟，加速比 ≥ 10.0×）**，且 100% 满足分层统计误差验收标准。
+- **评测复合物与数据集（双轨验收）**：
+  - **标准基准集（BD-623，50 突变）**：新冠抗体-抗原复合物 `BD-623`（PDB `7E7Y`，共 420 残基，无 `HETATM`，链 `A`=抗原、链 `H`/`L`=抗体）的 50 个抗原侧单点突变（每突变 35 条独立轨迹 × 35,000 步 Backrub，共 1,750 条轨迹）；48 核 CPU 开源基线累计消耗 **742.05 CPU·h**，端到端墙钟耗时 **55,653.4 秒（15.46 小时）**；
+  - **泛化性验收集（11 复合物，1,750 突变）**：11 个 SARS-CoV-2 抗体-RBD Fv 复合物（411–445 残基、3,140–3,463 重原子，含抗体 CDR 插入码 `icode` 及 243 个脯氨酸相关突变）的全部 1,750 个抗原侧单点突变（共 **61,250 条轨迹**）；96 核 CPU 开源基线累计消耗 **23,947.68 CPU·h**，端到端墙钟耗时 **898,038.2 秒（249.46 小时）**；
+- **核心开发与验收目标**：在严守 `talaris2014` 力场与官方采样预算红线的前提下，实现端到端一次完整运行耗时达到 CPU 基线的 **1/10 及以内**（基准集 24 核 + 1×950PR **`wall_time_s <= 5,565.3 s`**；泛化集 48 核 + 2×950PR **`wall_time_s <= 89,803.8 s`**，均摊 `<= 51.3 s/突变`，加速比 ≥ 10.0×），且 100% 满足分层统计误差验收标准。
 
 ## 背景介绍
 
@@ -63,14 +64,14 @@ taskset -c 0-23 python3 run_flexddg_npu.py \
 
 | 参数名 | 属性/方向 | 描述与规格 | 数据类型与格式 | 约束与有效范围 | 异常行为与处理 |
 | --- | --- | --- | --- | --- | --- |
-| `--selected` | 输入 | 待计算突变清单 CSV 文件路径 | file(CSV) | 必须包含 6 列：`pdb_id,chain,pdb_position,icode,wt_aa,mut_aa`，本任务为 50 行 | 文件缺失、列缺失、位点不存在或 PDB 实际残基与 `wt_aa` 不符时报错并返回非零退出码 |
-| `--pdb-dir` | 输入 | 全原子 PDB 文件所在目录 | dir(PDB) | 文本三维原子坐标，BD-623 含 420 残基、3,217 重原子 | 目录不存在或 PDB 缺失时报错退出 |
+| `--selected` | 输入 | 待计算突变清单 CSV 文件路径 | file(CSV) | 必须包含 6 列：`pdb_id,chain,pdb_position,icode,wt_aa,mut_aa`，基准集 50 行 / 泛化集 1,750 行 | 文件缺失、列缺失、位点不存在或 PDB 实际残基与 `wt_aa` 不符时报错并返回非零退出码 |
+| `--pdb-dir` | 输入 | 全原子 PDB 文件所在目录 | dir(PDB) | 文本三维原子坐标，支持单 PDB（BD-623）与多 PDB（`PDB_11/`，411–445 残基，含 `icode`） | 目录不存在或 PDB 缺失时报错退出 |
 | `--xml` | 输入 | Flex ddG 协议 XML 文件路径 | file(XML) | 必须为官方 `test_cases/ddG-backrub.xml` | 文件缺失或解析失败时返回非零退出码 |
-| `--move-chain` | 属性 | 解离态刚体移开的链 ID | attr (string) | BD-623 中抗原链固定为 `'A'` | 链在 PDB 中不存在时报错退出 |
+| `--move-chain` | 属性 | 解离态刚体移开的链 ID | attr (string) | 抗原链固定为 `'A'` | 链在 PDB 中不存在时报错退出 |
 | `--nstruct` | 属性 | 每个突变运行的独立轨迹数 | scalar (int) | 正式验收固定为 `35` | `<= 0` 拒绝执行；`< 35` 正式验收不通过 |
 | `--trials` | 属性 | 每条轨迹 Backrub 采样步数 | scalar (int) | 正式验收固定为 `35000` | `<= 0` 拒绝执行；`< 35000` 正式验收不通过 |
-| `--cpu-cores` | 属性 | 主机侧 CPU 绑定核数 | scalar (int) | 正式验收固定为 `24` | `<= 0` 或 `> 24` 拒绝执行 |
-| `--device-id` | 属性 | Ascend 950PR 逻辑卡号 | scalar (int) | 默认 `0`，有效 NPU 卡号 | 设备不可用或越界时报错退出 |
+| `--cpu-cores` | 属性 | 主机侧 CPU 绑定核数 | scalar (int) | 基准集固定 `24`（`taskset -c 0-23`），泛化集固定 `48`（`taskset -c 0-47`） | `<= 0` 或超出对应上限拒绝执行 |
+| `--device-id` | 属性 | Ascend 950PR 逻辑卡号 / 卡列表 | scalar / list | 基准集单卡（如 `0`），泛化集双卡（如 `0,1`） | 设备不可用或越界时报错退出 |
 | `--seed` | 属性 | 随机数种子起始值 | scalar (int) | 默认 `111111` | 非法整数报错退出 |
 | `--work` | 输出 | 临时工作目录 | dir | 可写目录 | 路径不可写时报错退出 |
 | `--out` | 输出 | 汇总输出 CSV（`results.csv`） | file(CSV) | 严格 22 列规范，与输入突变一一对应 | 突变未完成、含 NaN/Inf 或残差超限时判失败 |
@@ -102,8 +103,9 @@ taskset -c 0-23 python3 run_flexddg_npu.py \
    - 大效应样本（15 例）：中位数相对误差 $\text{median}(\text{rel\_err}) < 5\%$；
    - 小效应样本（35 例）：全部满足 $\lvert \overline{\Delta\Delta G} - \overline{\Delta\Delta G}_{\text{ref}} \rvert < 1.0 \cdot \text{std}_{\text{ref}}$；
    - 格式与物理自洽：50 突变 100% 完成，`nstruct_done=35`，`backrub_trials=35000`，`|ddG_residual| <= 0.01`，无 NaN/Inf；
-5. **性能达标保障**：
-   - 50 突变端到端总墙钟耗时 `wall_time_s <= 5,565.3 s`（加速比 $\ge 10.0\times$），设计期预留 50% 安全余量（目标 1,500~2,800 s）。
+5. **双轨性能达标保障**：
+   - 基准集（BD-623，50 突变）：24 核 + 1×950PR 端到端总墙钟耗时 `wall_time_s <= 5,565.3 s`（加速比 $\ge 10.0\times$）；
+   - 泛化集（11 复合物，1,750 突变）：48 核 + 2×950PR 端到端一次完成总墙钟耗时 `wall_time_s <= 89,803.8 s`（均摊 $\le 51.3\text{ s}$/突变，加速比 $\ge 10.0\times$）。
 
 # 详细设计（required）
 
@@ -146,9 +148,9 @@ taskset -c 0-23 python3 run_flexddg_npu.py \
 
 ### 支持形状
 
-1. **体系规模**：支持全原子复合物 PDB 输入，当前针对 `BD-623.pdb`（420 残基、3,217 重原子、全原子加氢后约 6,500 原子），并支持扩展至上千残基蛋白质体系；
-2. **拓扑多样性**：完整支持含链断裂（如 BD-623 链 A 缺失 517–521）、共价二硫键（如 BD-623 包含 6 对二硫桥，含界面核心 `A:C480–A:C488`）及 2,787 对 CA 距离约束；
-3. **并发工作负载**：支持固定 50 突变 × 35 独立轨迹 = 1,750 条轨迹批处理并发调度，每条轨迹固定 35,000 步采样。
+1. **体系规模**：支持全原子复合物 PDB 输入，覆盖基准集 `BD-623.pdb`（420 残基、3,217 重原子）及泛化集 `PDB_11/` 全部 11 个抗体-抗原复合物（411–445 残基、3,140–3,463 重原子）；
+2. **拓扑多样性**：完整支持含链断裂（如 BD-623 链 A 缺失 517–521）、抗体 CDR 插入码 `icode`（`(chain, pdb_position, icode)` 精确索引）、共价二硫键及 CA 距离约束，以及 243 个脯氨酸相关突变；
+3. **并发工作负载**：支持基准集 50 突变（1,750 轨迹，单卡 950PR）与泛化集 1,750 突变（61,250 轨迹，双卡 2×950PR 跨复合物批处理）端到端并发调度，每条轨迹固定 35,000 步采样。
 
 ## 算子实现
 
@@ -285,14 +287,15 @@ Atlas 950PR 单 AIV 拥有 248 KB UB。在 SIMT 运行模式下预留 32 KB 作�
 
 | 支持的芯片版本 | 涉及勾选 |
 | --- | :---: |
-| Ascend 950PR（单卡，`DAV_3510`）+ 24 核 CPU（`taskset -c 0-23`） | √ |
+| Ascend 950PR（`DAV_3510`，基准集单卡 + 24 核 CPU / 泛化集双卡 + 48 核 CPU） | √ |
 
 ## 算子约束限制
 
-1. **CPU 算力硬限制**：主机侧必须严格限制在 24 核 CPU 内运行（`taskset -c 0-23` 或 `--cpuset-cpus=0-23`），严禁私自开启超核进程池；
-2. **协议与力场红线**：严禁修改 `talaris2014` 力场、不得调低 `nstruct=35` / `trials=35000` / 8 Å 邻域 / 最小化收敛阈值、不得删减官方核心计算步骤；
-3. **解离态冻结约束**：四态解离计算时，移开链后严禁对解离构象重新执行 repack 或 minimize，保证分子内能量在双差中精确抵消；
-4. **输出自洽性硬指标**：输出 `results.csv` 必须为严格 22 列，全量 50 突变无缺失，残差严格满足 `abs(ddG_residual) <= 0.01`，且无任何 NaN/Inf 异常值。
+1. **CPU 算力硬限制**：主机侧必须严格限制在规定核数内运行（基准集 `taskset -c 0-23` 限 24 核；泛化集 `taskset -c 0-47` 限 48 核，每卡独立 24 核），严禁私自开启超核进程池；
+2. **协议与力场红线**：严禁修改 `talaris2014` 力场、不得调低 `nstruct=35` / `trials=35000` / 8 Å 邻域 / 最小化收敛阈值、不得删减官方核心计算步骤、严禁超容量静默截断；
+3. **端到端单次运行约束**：基准集与泛化集均须以单次端到端完整运行的实测墙钟时间 `wall_time_s` 为准，不接受手工拆批离线拼接；
+4. **解离态冻结约束**：四态解离计算时，移开链后严禁对解离构象重新执行 repack 或 minimize，保证分子内能量在双差中精确抵消；
+5. **输出自洽性硬指标**：输出 `results.csv` 必须为严格 22 列，全量突变无缺失（50/50 或 1,750/1,750），残差严格满足 `abs(ddG_residual) <= 0.01`，且无任何 NaN/Inf 异常值。
 
 # 可维可测分析
 
@@ -300,19 +303,20 @@ Atlas 950PR 单 AIV 拥有 248 KB UB。在 SIMT 运行模式下预留 32 KB 作�
 
 ### 精度验收标准
 
-以官方 48 核 CPU 开源实测输出 `test_cases/bd623_reference.csv` 作为参考真值，按参考信号强度分层验收：
+以官方开源实测输出 `test_cases/bd623_reference.csv`（基准集 50 突变）与 `test_cases/generalization_1750_reference.csv`（泛化集 1,750 突变）作为参考真值，分别通过 `verify_bd623.py` 与 `verify_1750.py` 按参考信号强度分层验收：
 
 | 样本分组 | 样本定义与数量 | 误差度量公式 | 验收通过判据 |
 | --- | --- | --- | --- |
-| **大效应样本** | $\lvert \overline{\Delta\Delta G}_{\text{ref}, i} \rvert > 1.0\ \text{REU}$（共 **15** 个） | 相对误差 $\text{rel\_err}_i = \dfrac{\lvert \overline{\Delta\Delta G}_i - \overline{\Delta\Delta G}_{\text{ref}, i} \rvert}{\lvert \overline{\Delta\Delta G}_{\text{ref}, i} \rvert}$ | **中位数** $\text{median}(\text{rel\_err}) < 5\%$ |
-| **小效应样本** | $\lvert \overline{\Delta\Delta G}_{\text{ref}, i} \rvert \le 1.0\ \text{REU}$（共 **35** 个） | 标准差归一化偏差 $\sigma_i = \dfrac{\lvert \overline{\Delta\Delta G}_i - \overline{\Delta\Delta G}_{\text{ref}, i} \rvert}{\text{std}_{\text{ref}, i}}$ | **全部样本** $\lvert \overline{\Delta\Delta G}_i - \overline{\Delta\Delta G}_{\text{ref}, i} \rvert < 1.0 \cdot \text{std}_{\text{ref}, i}$ |
-| **完整性与自洽性** | 全部 **50** 个突变 | 完成度、轨迹数、步数、残差 | 50/50 全部完成；`nstruct_done == 35`；`backrub_trials == 35000`；`abs(ddG_residual) <= 0.01`；无 NaN/Inf |
+| **大效应样本** | $\lvert \overline{\Delta\Delta G}_{\text{ref}, i} \rvert > 1.0\ \text{REU}$（基准集 15 例） | 相对误差 $\text{rel\_err}_i = \dfrac{\lvert \overline{\Delta\Delta G}_i - \overline{\Delta\Delta G}_{\text{ref}, i} \rvert}{\lvert \overline{\Delta\Delta G}_{\text{ref}, i} \rvert}$ | **中位数** $\text{median}(\text{rel\_err}) < 5\%$ |
+| **小效应样本** | $\lvert \overline{\Delta\Delta G}_{\text{ref}, i} \rvert \le 1.0\ \text{REU}$（基准集 35 例） | 标准差归一化偏差 $\sigma_i = \dfrac{\lvert \overline{\Delta\Delta G}_i - \overline{\Delta\Delta G}_{\text{ref}, i} \rvert}{\text{std}_{\text{ref}, i}}$ | **全部样本** $\lvert \overline{\Delta\Delta G}_i - \overline{\Delta\Delta G}_{\text{ref}, i} \rvert < 1.0 \cdot \text{std}_{\text{ref}, i}$ |
+| **完整性与自洽性** | 基准集 50 突变 / 泛化集 1,750 突变 | 完成度、轨迹数、步数、残差 | 100% 完成；`nstruct_done == 35`；`backrub_trials == 35000`；`abs(ddG_residual) <= 0.01`；无 NaN/Inf |
 
 ### 性能验收标准
 
-| 评测环境与硬件配置 | 评测测试集规模 | 48 核 CPU 标杆耗时 | 端到端总墙钟门槛 | 相对加速比要求 |
+| 评测环境与硬件配置 | 评测测试集规模 | CPU 标杆耗时 | 端到端总墙钟门槛 | 相对加速比要求 |
 | --- | --- | --- | --- | --- |
-| **Ascend 950PR（单卡）+ 24 核 CPU** | BD-623 全部 50 突变（1,750 轨迹） | 55,653.4 s（15.46 小时） | **`wall_time_s <= 5,565.3 s`**（≤ 92.8 分钟） | **≥ 10.0×** |
+| **1×Ascend 950PR + 24 核 CPU** | 基准集：BD-623 50 突变（1,750 轨迹） | 55,653.4 s（48 核，15.46 小时） | **`wall_time_s <= 5,565.3 s`**（≤ 92.8 分钟） | **≥ 10.0×** |
+| **2×Ascend 950PR + 48 核 CPU** | 泛化集：11 复合物 1,750 突变（61,250 轨迹） | 898,038.2 s（96 核，249.46 小时） | **`wall_time_s <= 89,803.8 s`**（≤ 24.95 小时，均摊 ≤ 51.3 s/突变） | **≥ 10.0×** |
 
 > **设计期预估**：经 Stage 0 全局复用、片上 UB 局域 MC 增量计算与批处理 L-BFGS 加速，端到端墙钟预计在 **1,500 ~ 2,800 秒（~25~47 分钟）**，加速比达 **20× ~ 37×**，相对官方验收红线拥有充足安全余量。
 
