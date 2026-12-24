@@ -528,11 +528,11 @@ Vector 计算采用连续复数分量布局。尾部不足一个向量宽度时�
 
 任务包中的设计文档和测试辅助脚本位于：
 
-- [任务书](../aclblasCgeam_Atlas950PR_task_doc.md)
-- [测试指导](../test_cases/README.md)
-- [用例生成脚本](../test_cases/gen_csv.py)
-- [精度验收脚本](../test_cases/verify_accuracy.py)
-- [性能验收脚本](../test_cases/verify_performance.py)
+- 任务书：`aclblasCgeam_Atlas950PR_task_doc.md`
+- 测试指导：`test_cases/README.md`
+- 用例生成脚本：`test_cases/gen_csv.py`
+- 精度验收脚本：`test_cases/verify_accuracy.py`
+- 性能验收脚本：`test_cases/verify_performance.py`
 
 ### 5.2 公开接口变化
 
@@ -738,8 +738,8 @@ tiling 和 UB 管理复杂度，但更有机会满足 950PR 的微秒级性能�
 
 参考资料和工作区中的验证入口如下：
 
-1. [aclblasCgeam 任务书](../aclblasCgeam_Atlas950PR_task_doc.md)。
-2. [cgeam 测试用例及测试指导](../test_cases/README.md)。
+1. aclblasCgeam 任务书：`aclblasCgeam_Atlas950PR_task_doc.md`。
+2. cgeam 测试用例及测试指导：`test_cases/README.md`。
 3. [Ascend C 算子开发文档](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/850/opdevg/Ascendcopdevg/atlas_ascendc_map_10_0002.html)。
 4. [Ascend C 算子开发接口文档](https://www.hiascend.com/document/detail/zh/canncommercial/850/API/ascendcopapi/atlasascendc_api_07_0003.html)。
 5. [ops-blas 开源仓](https://gitcode.com/cann/ops-blas)。

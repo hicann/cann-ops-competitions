@@ -87,8 +87,7 @@ n = 0 时调用成功且不读写向量。n < 0 返回非法参数。不同基�
 
 ## 兼容性分析
 
-A2/A3 与 Ascend 950PR 共用公共签名。A2/A3 对负 n、零步长和 INT32_MIN 的返回码见
-[rot 算子说明](../../blas/rot/README.md#aclblascrot)。
+A2/A3 与 Ascend 950PR 共用公共签名。A2/A3 对负 n、零步长和 INT32_MIN 的返回码见 rot 算子说明（`blas/rot/README.md#aclblascrot`）。
 
 ## 910B3 优化验证
 

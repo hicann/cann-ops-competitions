@@ -32,18 +32,18 @@ report_date: "2026-04-25"
 
 累积求和算子（Cumulative Sum，简称 Cumsum）的定义为：
 
-对于输入序列 \( x[0], x[1], \dots, x[n-1] \)，输出序列 \( y[0], y[1], \dots, y[n-1] \) 满足：
+对于输入序列 $ x[0], x[1], \dots, x[n-1] $，输出序列 $ y[0], y[1], \dots, y[n-1] $ 满足：
 
-\[
+$$
 y[i] = \sum_{j=0}^{i} x[j] \quad (\text{标准模式， exclusive = false, reverse = false})
-\]
+$$
 
-即第 \( i \) 个输出是输入前 \( i+1 \) 个元素的累加和。  
+即第 $ i $ 个输出是输入前 $ i+1 $ 个元素的累加和。  
 API 变体 `aclnnCumsumV2` 通过 `exclusive` 和 `reverse` 参数支持更多变体：
 
-- **exclusive = true**：\( y[i] = \sum_{j=0}^{i-1} x[j] \)（第一个输出为 0）。
-- **reverse = true**：从后向前累加，即 \( y[i] = \sum_{j=i}^{n-1} x[j] \)。
-- 两个参数可同时使用，此时 \( y[i] = \sum_{j=i+1}^{n-1} x[j] \)。
+- **exclusive = true**：$ y[i] = \sum_{j=0}^{i-1} x[j] $（第一个输出为 0）。
+- **reverse = true**：从后向前累加，即 $ y[i] = \sum_{j=i}^{n-1} x[j] $。
+- 两个参数可同时使用，此时 $ y[i] = \sum_{j=i+1}^{n-1} x[j] $。
 
 ## 2. 输入输出规格
 
@@ -82,11 +82,11 @@ Cumsum 算子**不支持**广播（broadcasting）。输入张量与输出张量
 
 ### 6.1 误差累积效应（浮点精度关键点）
 
-由于逐次累加，浮点舍入误差会随着序列长度 \( n \) 线性增长：
-\[
+由于逐次累加，浮点舍入误差会随着序列长度 $ n $ 线性增长：
+$$
 \text{相对误差} \approx n \cdot \epsilon_{\text{machine}}
-\]
-其中 \( \epsilon_{\text{machine}} \) 为对应浮点类型的机器精度（FLOAT32 约 1.19e-7，FLOAT16 约 4.88e-4）。  
+$$
+其中 $ \epsilon_{\text{machine}} $ 为对应浮点类型的机器精度（FLOAT32 约 1.19e-7，FLOAT16 约 4.88e-4）。  
 该性质是精度测试的核心关注点。
 
 ### 6.2 结合性与交换性的丧失
@@ -112,7 +112,7 @@ Cumsum 算子**不支持**广播（broadcasting）。输入张量与输出张量
 
 ### 6.7 线性性（可加性）
 
-Cumsum 是线性算子：\( \text{cumsum}(aX + bY) = a \cdot \text{cumsum}(X) + b \cdot \text{cumsum}(Y) \)，在无溢出误差的情况下成立。该性质可用于构造参照值或检验硬件实现的正确性。
+Cumsum 是线性算子：$ \text{cumsum}(aX + bY) = a \cdot \text{cumsum}(X) + b \cdot \text{cumsum}(Y) $，在无溢出误差的情况下成立。该性质可用于构造参照值或检验硬件实现的正确性。
 
 ------
 
@@ -269,12 +269,12 @@ build/math/cumsum/CMakeFiles/ophost_math_tiling_obj.dir/op_host/arch35/
 
 决赛评分标准要求按各文件行数加总后计算综合覆盖率，而非简单算术平均。计算公式如下：
 
-\[
+$$
 \text{综合行覆盖率} = \frac{\sum (\text{covered lines}_i)}{\sum (\text{total lines}_i)}
-\]
-\[
+$$
+$$
 \text{综合分支覆盖率} = \frac{\sum (\text{covered branches}_i)}{\sum (\text{total branches}_i)}
-\]
+$$
 
 根据 gcov 输出中“Lines executed”对应的行数（即文件有效代码行数，不含空行和注释）和“Branches executed”对应的分支数进行计算。
 
@@ -361,19 +361,19 @@ build/math/cumsum/CMakeFiles/ophost_math_tiling_obj.dir/op_host/arch35/
 
 ### 1.1 度量指标
 
-- **绝对误差**：\( e_{\text{abs}}(y_i) = |y_i - \hat{y}_i| \)  
-- **相对误差**：\( e_{\text{rel}}(y_i) = \dfrac{|y_i - \hat{y}_i|}{|\hat{y}_i|} \)（当 \(\hat{y}_i \neq 0\)，否则使用绝对误差）
+- **绝对误差**：$ e_{\text{abs}}(y_i) = |y_i - \hat{y}_i| $  
+- **相对误差**：$ e_{\text{rel}}(y_i) = \dfrac{|y_i - \hat{y}_i|}{|\hat{y}_i|} $（当 $\hat{y}_i \neq 0$，否则使用绝对误差）
 
 ### 1.2 判等条件
 
 - **浮点类型**（FUZZY）：  
-  \( |y_i - \hat{y}_i| \le \text{atol} + \text{rtol} \times |\hat{y}_i| \)  
+  $ |y_i - \hat{y}_i| \le \text{atol} + \text{rtol} \times |\hat{y}_i| $  
   其中 atol 和 rtol 按数据类型设置：
   - FLOAT32：atol = 1e-5， rtol = 1e-5
   - FLOAT16 / BF16：atol = 1e-3， rtol = 1e-3
 
 - **整数类型**（EXACT）：  
-  要求 \( y_i == \hat{y}_i \)（溢出时单独标记）
+  要求 $ y_i == \hat{y}_i $（溢出时单独标记）
 
 ### 1.3 CPU 参考实现（Oracle）
 
@@ -412,7 +412,7 @@ CSV 显示 `actual=0, expected=42`，再次为打印问题。实际测试中 0D 
 ### 3.1 长序列常数累加（线性误差累积）
 
 **理论预期**：累加 10000 个 1.0（FP32），串行累加误差 ≈ n·ε，其中 ε ≈ 1.19e-7，理论最大绝对误差 ~1.19e-3。  
-**实测结果**（来自测试日志，未在 CSV 中体现）：`Precision_LongOnes` 用例通过，最大相对误差 < 1e-5，远小于理论最坏值。原因是浮点舍入误差符号随机，总误差按 \(\sqrt{n}\epsilon\) 增长而非 n·ε。
+**实测结果**（来自测试日志，未在 CSV 中体现）：`Precision_LongOnes` 用例通过，最大相对误差 < 1e-5，远小于理论最坏值。原因是浮点舍入误差符号随机，总误差按 $\sqrt{n}\epsilon$ 增长而非 n·ε。
 
 ### 3.2 大小数混合（大数吞没小数）
 

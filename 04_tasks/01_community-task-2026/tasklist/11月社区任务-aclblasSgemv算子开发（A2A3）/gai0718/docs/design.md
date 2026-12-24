@@ -1,4 +1,4 @@
-﻿# aclblasSgemv 算子设计文档（Atlas A2/A3，arch22）
+# aclblasSgemv 算子设计文档（Atlas A2/A3，arch22）
 
 > 文档性质：开发设计说明。接口与语义以本任务书及 ops-blas 既有声明/实现为准；本工作区未包含算子源码、编译产物或 910B3 实测结果，因此本文的 kernel/tiling 内容是实现方案，不代表已完成代码或已通过验收。实际实现完成后，应将源码路径、tiling 参数及验证数据回填到相应章节。
 
@@ -154,12 +154,12 @@ Tiling 采用运行时 shape 驱动，携带 `m,n,lda,incx,incy,trans,alpha,beta
 
 ## 7. 参考资料
 
-1. 任务书：[`aclblasSgemv_AtlasA2_A3_task_doc.md`](./aclblasSgemv_AtlasA2_A3_task_doc.md)。
+1. 任务书：`aclblasSgemv_AtlasA2_A3_task_doc.md`。
 2. cuBLAS Library，§2.6.2：<https://docs.nvidia.com/cuda/pdf/CUBLAS_Library.pdf>。
 3. Netlib BLAS `sgemv.f`：<https://netlib.org/blas/sgemv.f>。
 4. ops-blas gemv 实现：<https://gitcode.com/cann/ops-blas/tree/master/blas/gemv>。
 5. ops-blas 贡献指南：<https://gitcode.com/cann/ops-blas/blob/master/CONTRIBUTING.md>。
 6. mixed_tolerance 标准：<https://gitcode.com/cann/opbase/blob/master/docs/zh/ops_precision_standard/mixed_tolerance_standard.md>。
-7. 测试包复现说明：[`test_cases/README.md`](./test_cases/README.md)。
+7. 测试包复现说明：`test_cases/README.md`。
 
 

@@ -27,16 +27,16 @@
 
 | 材料 | 用途 |
 | --- | --- |
-| [Atlas 950 Cholesky 任务书](./Atlas950_Spotrf_Spotrs_Spotri_SpotrfBatched_SpotrsBatched_task_doc.md) | 接口、语义、精度、性能、硬件及交付要求 |
-| [统一交付说明](./DELIVERY_NOTE.md) | 五包组织、批量抽样映射、info 和确定性说明 |
-| [性能采集补充说明](./PERF_COLLECTION_SUPPLEMENT.md) | msprof 采集与包内性能对照格式 |
-| [工程快速入门](./QUICKSTART.md) | ops-solver 工程组织与构建方式参考 |
-| [现有接口列表](./api_list.md) | 句柄设施和公共接口风格参考 |
-| [POTRF 测试包](./spotrf/package/README.md) | 分解测试接入 |
-| [POTRS 测试包](./spotrs/package/README.md) | 多右端求解测试接入 |
-| [POTRI 测试包](./spotri/package/README.md) | 求逆测试接入 |
-| [POTRF Batched 测试包](./spotrfbatched/package/README.md) | 批量分解测试接入 |
-| [POTRS Batched 测试包](./spotrsbatched/package/README.md) | 批量单右端求解测试接入 |
+| Atlas 950 Cholesky 任务书（`Atlas950_Spotrf_Spotrs_Spotri_SpotrfBatched_SpotrsBatched_task_doc.md`） | 接口、语义、精度、性能、硬件及交付要求 |
+| 统一交付说明（`DELIVERY_NOTE.md`） | 五包组织、批量抽样映射、info 和确定性说明 |
+| 性能采集补充说明（`PERF_COLLECTION_SUPPLEMENT.md`） | msprof 采集与包内性能对照格式 |
+| 工程快速入门（`QUICKSTART.md`） | ops-solver 工程组织与构建方式参考 |
+| 现有接口列表（`api_list.md`） | 句柄设施和公共接口风格参考 |
+| POTRF 测试包（`spotrf/package/README.md`） | 分解测试接入 |
+| POTRS 测试包（`spotrs/package/README.md`） | 多右端求解测试接入 |
+| POTRI 测试包（`spotri/package/README.md`） | 求逆测试接入 |
+| POTRF Batched 测试包（`spotrfbatched/package/README.md`） | 批量分解测试接入 |
+| POTRS Batched 测试包（`spotrsbatched/package/README.md`） | 批量单右端求解测试接入 |
 | [官方设计文档模板](https://gitcode.com/cann/cann-competitions/blob/master/04_tasks/01_community-task-2026/resources/design_template.md) | 文档结构 |
 
 测试前准备目标 ops-solver 源码、950PR 工具链及完整测试包，

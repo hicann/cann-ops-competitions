@@ -7,7 +7,7 @@
 
 ### 1.1 需求来源
 
-根据附件 `basic_api_optimize_vector.md`，在 asc-devkit 的 Basic API 封装层增加裸指针入参能力，在保留 LocalTensor 调用兼容性的同时支持 Tensor / Pointer 混合调用。任务书声明规模为 **79 个接口名、245 个重载签名**，包含 VECTOR 类型 V 以及明确纳入清单的排序类型 N。任务指定的在线表当前为 **85 个接口名、256 条签名**（最后保存时间 2026-09-11 10:21）；本设计按该表完整覆盖，差异不通过删减条目凑数。原始签名、表格行号、声明定位及验证 ID 见[全量接口设计附件](basic_api_vector_pointer_api_inventory.md)，机器可核对快照见[接口清单 JSON](basic_api_vector_pointer_api_inventory.json)。
+根据附件 `basic_api_optimize_vector.md`，在 asc-devkit 的 Basic API 封装层增加裸指针入参能力，在保留 LocalTensor 调用兼容性的同时支持 Tensor / Pointer 混合调用。任务书声明规模为 **79 个接口名、245 个重载签名**，包含 VECTOR 类型 V 以及明确纳入清单的排序类型 N。任务指定的在线表当前为 **85 个接口名、256 条签名**（最后保存时间 2026-09-11 10:21）；本设计按该表完整覆盖，差异不通过删减条目凑数。原始签名、表格行号、声明定位及验证 ID 见全量接口设计附件（`basic_api_vector_pointer_api_inventory.md`），机器可核对快照见接口清单 JSON（`basic_api_vector_pointer_api_inventory.json`）。
 
 附件目录以“9月社区任务”命名，文件正文标题仍为“8月社区任务”。本文使用中性任务名称；月份差异仅登记为资料问题，不改变技术范围。附件中的提交 PR、Issue、邀请开发者等内容是后续交付要求，不代表本次本地文档生成已执行这些外部操作。
 
@@ -464,9 +464,9 @@ CANN 9.0.0～9.1.0 的编译器对地址空间指针、trait、数组推导可�
 
 ## 附录 D：参考资料
 
-- 任务书：[basic_api_optimize_vector.md](../../../operator_development_workspace/basic_vector_workspace/9月社区任务-AscendC%20Basic_API优化实现(VECTOR矢量接口扩展)/basic_api_optimize_vector.md)。
-- 用户指定审查依据：[设计文档CheckList.md](../official/设计文档CheckList.md)。
-- [官方 VECTOR 接口清单](https://docs.qq.com/sheet/DYVNBU3BUUVdVRFRu?tab=000001)：已读取 Sheet1 A1:E257；本地归档为[签名与设计映射](basic_api_vector_pointer_api_inventory.md)及[结构化快照](basic_api_vector_pointer_api_inventory.json)。
+- 任务书：`basic_api_optimize_vector.md`。
+- 用户指定审查依据：`设计文档CheckList.md`。
+- [官方 VECTOR 接口清单](https://docs.qq.com/sheet/DYVNBU3BUUVdVRFRu?tab=000001)：已读取 Sheet1 A1:E257；本地归档为签名与设计映射（`basic_api_vector_pointer_api_inventory.md`）及结构化快照（`basic_api_vector_pointer_api_inventory.json`）。
 - [设计模板 Issue 1222](https://gitcode.com/cann/asc-devkit/issues/1222)：已读取并用于本文。
 - [设计文档 PR 提交目录](https://gitcode.com/cann/cann-competitions/tree/master/04_tasks/01_community-task-2026/tasklist)：任务书指定，具体任务子目录应在提交时核实。
 - 本地 API 约束索引：`docs/ascendc_api_ref_9_1_0_beta_1_01_ai/api_constraints.jsonl`（路径相对 cann 工作区）。

@@ -16,7 +16,7 @@
 
 ## 需求来源
 
-昇腾 CANN 社区任务《11月社区任务-aclblasScasum算子开发（A2A3）》（任务书：[aclblasScasum_AtlasA2_A3_task_doc.md](./aclblasScasum_AtlasA2_A3_task_doc.md)）。要求在 Atlas A2/A3 系列 NPU（arch22）上使用 Ascend C 开发 `aclblasScasum` 算子，完成设计、开发、测试全流程，验收后以 PR 形式合入昇腾算子开源仓 [cann/ops-blas](https://gitcode.com/cann/ops-blas)（实现目录 `blas/asum/arch22/`，测试目录 `test/asum/scasum/arch22/`）。
+昇腾 CANN 社区任务《11月社区任务-aclblasScasum算子开发（A2A3）》（任务书：`aclblasScasum_AtlasA2_A3_task_doc.md`）。要求在 Atlas A2/A3 系列 NPU（arch22）上使用 Ascend C 开发 `aclblasScasum` 算子，完成设计、开发、测试全流程，验收后以 PR 形式合入昇腾算子开源仓 [cann/ops-blas](https://gitcode.com/cann/ops-blas)（实现目录 `blas/asum/arch22/`，测试目录 `test/asum/scasum/arch22/`）。
 
 ## 背景介绍
 
@@ -404,7 +404,7 @@ handle 空指针（`ACLBLAS_STATUS_HANDLE_IS_NULLPTR`）由 GTest 工程层面 `
 
 ## 参考资料
 
-1. 任务书：[aclblasScasum_AtlasA2_A3_task_doc.md](./aclblasScasum_AtlasA2_A3_task_doc.md) 与 [test_cases/README.md](./test_cases/README.md)
+1. 任务书：`aclblasScasum_AtlasA2_A3_task_doc.md` 与 `test_cases/README.md`
 2. Netlib BLAS scasum.f 参考实现：https://www.netlib.org/blas/scasum.f
 3. cuBLAS cublasScasum 文档：https://docs.nvidia.com/cuda/cublas/index.html#cublas-t-asum
 4. ops-blas 开源仓：https://gitcode.com/cann/ops-blas （arch22 sasum/snrm2/cdot、arch35 scasum 参考实现）

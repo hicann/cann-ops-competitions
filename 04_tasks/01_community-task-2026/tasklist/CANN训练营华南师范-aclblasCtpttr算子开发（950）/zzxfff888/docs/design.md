@@ -1,7 +1,7 @@
 # aclblasCtpttr 算子设计文档（Ascend 950PR）
 
 本文描述“最终版”中已完成本次实卡测试的 aclblasCtpttr 实现，文档整理日期为 2026-11-18（Asia/Shanghai）。
-章节依据[官方设计模板](https://gitcode.com/cann/cann-ops-competitions/blob/8b3e8c742b8ce99c8d9a24a082e53280332949e1/04_tasks/01_community-task-2026/resources/design_template.md)，模板仓库版本为 `8b3e8c742b8ce99c8d9a24a082e53280332949e1`。需求依据为[原始任务书](任务书/aclblasCtpttr_Atlas950PR_task_doc.md)，实现和结果分别对应本目录 `源码/`、`测试结果/`。
+章节依据[官方设计模板](https://gitcode.com/cann/cann-ops-competitions/blob/8b3e8c742b8ce99c8d9a24a082e53280332949e1/04_tasks/01_community-task-2026/resources/design_template.md)，模板仓库版本为 `8b3e8c742b8ce99c8d9a24a082e53280332949e1`。需求依据为原始任务书（`任务书/aclblasCtpttr_Atlas950PR_task_doc.md`），实现和结果分别对应本目录 `源码/`、`测试结果/`。
 当前 kernel 是按列连续段的 MTE 搬运方案，不是旧设计稿中的 SIMT 逐元素方案；本文以本次实际测试的源码为准。
 
 # 需求背景（required）
@@ -331,7 +331,7 @@ H100 基线由原始 gpu_ms 乘 1000 转为 us，200 条平均倍率是每条 H1
 
 ### 可复刻性与定位入口
 
-见[自验证步骤](task_submission/1%20自验证步骤说明.md)：初始环境依赖→芯片/CANN 探测→编译→1008 条精度→200 条性能形状功能→profiler 修复→200 条正式性能。
+见自验证步骤（`task_submission/1 自验证步骤说明.md`）：初始环境依赖→芯片/CANN 探测→编译→1008 条精度→200 条性能形状功能→profiler 修复→200 条正式性能。
 初始容器的 msprof 注入库需要设备号兼容修复；只在本任务工具副本构建补丁，不覆盖原 CANN/驱动，不改动算子、计时、warmup、时钟和阈值。
 补丁来源版本、实际源码差异、构建命令和校验结果均随自验证步骤与日志提供。
 

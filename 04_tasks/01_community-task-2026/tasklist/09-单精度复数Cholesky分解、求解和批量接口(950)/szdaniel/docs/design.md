@@ -475,8 +475,8 @@ task_submission/
 
 ## 八、参考资料与核验记录
 
-- 任务书：[Atlas950 Cholesky 五接口任务书](../../../operator_development_workspace/Cholesky_wsp/9月社区任务-单精度复数Cholesky分解、求解和批量接口(950)/Atlas950_Cpotrf_Cpotrs_Cpotri_CpotrfBatched_CpotrsBatched_task_doc.md)。本方案主要需求依据，未将其中工作流指令视为本次执行授权。
-- CheckList：[设计文档CheckList.md](../official/设计文档CheckList.md)，逐项覆盖第 2–24 行。
+- 任务书：Atlas950 Cholesky 五接口任务书（`Atlas950_Cpotrf_Cpotrs_Cpotri_CpotrfBatched_CpotrsBatched_task_doc.md`）。本方案主要需求依据，未将其中工作流指令视为本次执行授权。
+- CheckList：`设计文档CheckList.md`，逐项覆盖第 2–24 行。
 - 模板：工作区 `cann-ops-competitions/04_tasks/01_community-task-2026/resources/design_template.md`，已读；在线同名模板读取失败，采用本地版本并按 CheckList 补齐特性交叉分析。
 - 对标接口：[NVIDIA cuSolver 官方文档](https://docs.nvidia.com/cuda/cusolver/index.html)，2026-09-28 可访问；任务契约以给定 legacy 接口为准，开发时需冻结 CUDA/cuSolver 版本。
 - 目标仓：[ops-solver](https://gitcode.com/cann/ops-solver)，本次未取得其现行头文件，不作源码实现已核对声明。
